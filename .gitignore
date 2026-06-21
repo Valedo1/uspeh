@@ -1,0 +1,21 @@
+## .NET
+bin/
+obj/
+out/
+*.user
+*.suo
+.vs/
+
+## Rider / VS Code
+.idea/
+.vscode/
+
+## Build artifacts
+[Dd]ebug/
+[Rr]elease/
+TestResults/
+*.trx
+
+## OS
+.DS_Store
+Thumbs.db

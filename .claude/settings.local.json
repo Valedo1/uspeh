@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dotnet --version)",
+      "Bash(psql --version)",
+      "Read(//tmp/**)",
+      "Bash(curl -fsSL https://dot.net/v1/dotnet-install.sh -o dotnet-install.sh)",
+      "Bash(echo \"exit=$?\")",
+      "Bash(bash /tmp/dotnet-install.sh --channel 8.0 --install-dir /tmp/dotnet)",
+      "Bash(docker --version)",
+      "Bash(docker run *)",
+      "Bash(sudo -n true)",
+      "Read(//usr/bin/**)"
+    ]
+  }
+}
