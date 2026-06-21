@@ -1,5 +1,3 @@
-version: "3.9"
-
 # Поднимает PostgreSQL для локальной демонстрации:  docker compose up -d
 services:
   postgres:
