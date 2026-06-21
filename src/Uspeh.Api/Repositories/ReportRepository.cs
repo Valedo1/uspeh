@@ -4,7 +4,12 @@ using Uspeh.Api.Models;
 
 namespace Uspeh.Api.Repositories;
 
-/// <summary>Реализация отчётов на чистом SQL через Dapper поверх PostgreSQL.</summary>
+/// <summary>
+/// Реализация отчётов на чистом SQL через Dapper поверх PostgreSQL.
+/// Важно: типы колонок приводятся к типам record-моделей (::int для счётчиков,
+/// ::float8 для средних/процентов), т.к. Dapper мапит позиционные record'ы
+/// строго по совпадению типов конструктора.
+/// </summary>
 public sealed class ReportRepository : IReportRepository
 {
     private readonly IDbConnectionFactory _factory;
@@ -18,8 +23,8 @@ public sealed class ReportRepository : IReportRepository
             SELECT s.id                       AS StudentId,
                    s.full_name                AS FullName,
                    g.name                     AS GroupName,
-                   COUNT(a.id)                AS AttemptsCount,
-                   COALESCE(ROUND(AVG(a.score)::numeric, 2), 0) AS AverageScore
+                   COUNT(a.id)::int           AS AttemptsCount,
+                   COALESCE(ROUND(AVG(a.score)::numeric, 2), 0)::float8 AS AverageScore
             FROM students s
             JOIN groups g       ON g.id = s.group_id
             LEFT JOIN test_attempts a ON a.student_id = s.id AND a.finished_at IS NOT NULL
@@ -36,9 +41,9 @@ public sealed class ReportRepository : IReportRepository
         const string sql = @"
             SELECT g.id                          AS GroupId,
                    g.name                        AS GroupName,
-                   COUNT(DISTINCT s.id)          AS StudentsCount,
-                   COUNT(a.id)                   AS AttemptsCount,
-                   COALESCE(ROUND(AVG(a.score)::numeric, 2), 0) AS AverageScore
+                   COUNT(DISTINCT s.id)::int     AS StudentsCount,
+                   COUNT(a.id)::int              AS AttemptsCount,
+                   COALESCE(ROUND(AVG(a.score)::numeric, 2), 0)::float8 AS AverageScore
             FROM groups g
             LEFT JOIN students s      ON s.group_id = g.id
             LEFT JOIN test_attempts a ON a.student_id = s.id AND a.finished_at IS NOT NULL
@@ -58,8 +63,8 @@ public sealed class ReportRepository : IReportRepository
                    a.started_at  AS StartedAt,
                    a.finished_at AS FinishedAt,
                    a.score       AS Score,
-                   COUNT(ans.id) AS QuestionsCount,
-                   COUNT(ans.id) FILTER (WHERE ans.is_correct) AS CorrectCount
+                   COUNT(ans.id)::int AS QuestionsCount,
+                   (COUNT(ans.id) FILTER (WHERE ans.is_correct))::int AS CorrectCount
             FROM test_attempts a
             JOIN tests t       ON t.id = a.test_id
             LEFT JOIN answers ans ON ans.attempt_id = a.id
@@ -75,13 +80,13 @@ public sealed class ReportRepository : IReportRepository
     public async Task<IReadOnlyList<HardestQuestion>> GetHardestQuestionsAsync(int top)
     {
         const string sql = @"
-            SELECT q.id            AS QuestionId,
-                   t.title         AS TestTitle,
-                   q.text          AS QuestionText,
-                   COUNT(ans.id)   AS AnswersCount,
-                   COUNT(ans.id) FILTER (WHERE ans.is_correct) AS CorrectCount,
+            SELECT q.id              AS QuestionId,
+                   t.title           AS TestTitle,
+                   q.text            AS QuestionText,
+                   COUNT(ans.id)::int AS AnswersCount,
+                   (COUNT(ans.id) FILTER (WHERE ans.is_correct))::int AS CorrectCount,
                    ROUND(100.0 * COUNT(ans.id) FILTER (WHERE ans.is_correct)
-                         / NULLIF(COUNT(ans.id), 0), 2) AS CorrectPercent
+                         / NULLIF(COUNT(ans.id), 0), 2)::float8 AS CorrectPercent
             FROM questions q
             JOIN tests t     ON t.id = q.test_id
             JOIN answers ans ON ans.question_id = q.id
@@ -116,9 +121,9 @@ public sealed class ReportRepository : IReportRepository
             SELECT sa.id                                   AS StudentId,
                    sa.full_name                            AS FullName,
                    g.name                                  AS GroupName,
-                   COALESCE(ROUND(sa.avg_score::numeric, 2), 0) AS StudentAverage,
-                   COALESCE(ROUND(ga.avg_score::numeric, 2), 0) AS GroupAverage,
-                   COALESCE(ROUND((sa.avg_score - ga.avg_score)::numeric, 2), 0) AS Difference
+                   COALESCE(ROUND(sa.avg_score::numeric, 2), 0)::float8 AS StudentAverage,
+                   COALESCE(ROUND(ga.avg_score::numeric, 2), 0)::float8 AS GroupAverage,
+                   COALESCE(ROUND((sa.avg_score - ga.avg_score)::numeric, 2), 0)::float8 AS Difference
             FROM student_avg sa
             JOIN groups g     ON g.id = sa.group_id
             LEFT JOIN group_avg ga ON ga.group_id = sa.group_id;";
@@ -132,7 +137,7 @@ public sealed class ReportRepository : IReportRepository
     {
         const string sql = @"
             SELECT EXTRACT(HOUR FROM started_at)::int AS Hour,
-                   COUNT(*)                           AS AttemptsCount
+                   COUNT(*)::int                      AS AttemptsCount
             FROM test_attempts
             GROUP BY EXTRACT(HOUR FROM started_at)
             ORDER BY Hour;";
@@ -145,16 +150,16 @@ public sealed class ReportRepository : IReportRepository
     public async Task<IReadOnlyList<TestPassRate>> GetTestPassRatesAsync(int passScore)
     {
         const string sql = @"
-            SELECT t.id           AS TestId,
-                   t.title        AS TestTitle,
-                   COUNT(a.id)    AS AttemptsCount,
-                   COUNT(a.id) FILTER (WHERE a.score >= @passScore) AS PassedCount,
-                   ROUND(100.0 * COUNT(a.id) FILTER (WHERE a.score >= @passScore)
-                         / NULLIF(COUNT(a.id), 0), 2) AS PassRatePercent
+            SELECT t.id            AS TestId,
+                   t.title         AS TestTitle,
+                   COUNT(a.id)::int AS AttemptsCount,
+                   (COUNT(a.id) FILTER (WHERE a.score >= @passScore))::int AS PassedCount,
+                   COALESCE(ROUND(100.0 * COUNT(a.id) FILTER (WHERE a.score >= @passScore)
+                         / NULLIF(COUNT(a.id), 0), 2), 0)::float8 AS PassRatePercent
             FROM tests t
             LEFT JOIN test_attempts a ON a.test_id = t.id AND a.finished_at IS NOT NULL
             GROUP BY t.id, t.title
-            ORDER BY PassRatePercent DESC NULLS LAST, t.title;";
+            ORDER BY PassRatePercent DESC, t.title;";
 
         using var conn = _factory.CreateConnection();
         return (await conn.QueryAsync<TestPassRate>(sql, new { passScore })).AsList();
@@ -164,11 +169,11 @@ public sealed class ReportRepository : IReportRepository
     public async Task<IReadOnlyList<LeaderboardRow>> GetLeaderboardAsync(int top)
     {
         const string sql = @"
-            SELECT ROW_NUMBER() OVER (ORDER BY AVG(a.score) DESC) AS Rank,
+            SELECT (ROW_NUMBER() OVER (ORDER BY AVG(a.score) DESC))::int AS Rank,
                    s.id        AS StudentId,
                    s.full_name AS FullName,
                    g.name      AS GroupName,
-                   ROUND(AVG(a.score)::numeric, 2) AS AverageScore
+                   ROUND(AVG(a.score)::numeric, 2)::float8 AS AverageScore
             FROM students s
             JOIN groups g       ON g.id = s.group_id
             JOIN test_attempts a ON a.student_id = s.id AND a.finished_at IS NOT NULL
